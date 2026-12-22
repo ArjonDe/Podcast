@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IT-Sicherheit Podcast</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f5;--card:#fff;--text:#14211e;--muted:#566762;--line:#d5dedb;--accent:#0b6e5a;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1715;--card:#182320;--text:#e8f0ed;--muted:#9db0aa;--line:#2c3b37;--accent:#5fd0b3;--on:#0b1a16}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:40px 16px 260px}
+h1{font-size:30px;line-height:1.2;margin:0 0 4px}
+p{margin:0;color:var(--muted)}
+ul{list-style:none;margin:28px 0 0;padding:0;border-top:1px solid var(--line)}
+li{border-bottom:1px solid var(--line)}
+.ep{display:flex;gap:16px;align-items:center;width:100%;padding:16px 8px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ep:hover{background:var(--card)}
+.ep[aria-current=true]{background:var(--card);box-shadow:inset 4px 0 var(--accent)}
+.nr{min-width:38px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;padding-left:6px}
+.ti{flex:1;min-width:0;overflow-wrap:anywhere}
+.st{font-size:14px;color:var(--muted);white-space:nowrap}
+#player{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+#player>div{max-width:720px;margin:0 auto}
+#now{font-weight:600;color:var(--text);margin-bottom:8px}
+audio{width:100%;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.row button,.row select{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+#msg:empty{display:none}
+#msg{margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>IT-Sicherheit Podcast</h1>
+<p>Folge antippen und direkt anhören.</p>
+<p id="msg" role="status">Folgen werden geladen …</p>
+<ul id="list"></ul>
+</main>
+<section id="player" aria-label="Player" hidden><div>
+<p id="now"></p>
+<audio id="audio" controls preload="metadata"></audio>
+<div class="row">
+<button id="back" type="button">15 s zurück</button>
+<button id="fwd" type="button">30 s vor</button>
+<select id="rate" aria-label="Geschwindigkeit">
+<option value="0.8">0,8×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="1.75">1,75×</option><option value="2">2×</option>
+</select>
+</div></div></section>
+<script>
+// Neue Audiodateien im Hauptordner des Repos erscheinen automatisch.
+const REPO = "ArjonDe/Podcast";
+const FALLBACK = ["01_Grundlagen und Schutzziele.m4a"]; // falls GitHub keine Liste liefert
+const $ = id => document.getElementById(id), audio = $("audio");
+const store = {
+  get(k){ try { return JSON.parse(localStorage.getItem("podcast:" + k)); } catch { return null; } },
+  set(k, v){ try { localStorage.setItem("podcast:" + k, JSON.stringify(v)); } catch {} }
+};
+let current = null, resumeAt = 0, lastSave = 0;
+
+function parse(file){
+  const base = file.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
+  const m = base.match(/^(\d+\s?[a-z]?)[\s.\-]+(.+)$/i);
+  return { file, nr: m ? m[1] : "", title: m ? m[2] : base };
+}
+const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+function status(ep){
+  const p = store.get("pos:" + ep.file);
+  ep.st.textContent = !p ? "" : p.done ? "Gehört" : p.t > 5 ? "Weiter ab " + clock(p.t) : "";
+}
+function save(done){
+  if (!current || !audio.currentTime) return;
+  store.set("pos:" + current.file, { t: done ? 0 : audio.currentTime, done: !!done });
+  status(current);
+}
+function select(ep, play){
+  if (current === ep) { if (play) audio.paused ? audio.play().catch(() => {}) : audio.pause(); return; }
+  save(current && audio.ended);
+  if (current) current.btn.removeAttribute("aria-current");
+  audio.pause();
+  current = ep;
+  ep.btn.setAttribute("aria-current", "true");
+  $("player").hidden = false;
+  $("msg").textContent = "";
+  $("now").textContent = (ep.nr ? ep.nr + " · " : "") + ep.title;
+  resumeAt = (store.get("pos:" + ep.file) || {}).t || 0;
+  audio.src = encodeURIComponent(ep.file);
+  audio.defaultPlaybackRate = audio.playbackRate = +$("rate").value;
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: ep.title, artist: "IT-Sicherheit Podcast" });
+  if (play) audio.play().catch(() => {});
+}
+audio.addEventListener("loadedmetadata", () => { if (resumeAt) audio.currentTime = resumeAt; resumeAt = 0; });
+audio.addEventListener("timeupdate", () => { if (!audio.ended && Math.abs(audio.currentTime - lastSave) > 5) { lastSave = audio.currentTime; save(); } });
+audio.addEventListener("pause", () => { if (!audio.ended) save(); });
+audio.addEventListener("ended", () => save(true));
+audio.addEventListener("error", () => { $("msg").textContent = "Diese Folge konnte nicht geladen werden. Neue Uploads brauchen oft ein paar Minuten."; });
+const skip = d => { audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + d)); };
+$("back").onclick = () => skip(-15);
+$("fwd").onclick = () => skip(30);
+$("rate").onchange = e => { audio.defaultPlaybackRate = audio.playbackRate = +e.target.value; };
+
+async function files(){
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/`);
+    if (!r.ok) throw 0;
+    const names = (await r.json()).filter(f => f.type === "file" && /\.(m4a|mp3|wav|ogg|aac)$/i.test(f.name)).map(f => f.name);
+    store.set("files", names);
+    return names;
+  } catch { return store.get("files") || FALLBACK; }
+}
+files().then(names => {
+  const eps = names.map(parse).sort((a, b) => a.file.localeCompare(b.file, "de", { numeric: true }));
+  $("msg").textContent = eps.length ? "" : "Noch keine Folgen vorhanden.";
+  for (const ep of eps) {
+    const li = document.createElement("li"), b = document.createElement("button");
+    b.type = "button"; b.className = "ep";
+    for (const [c, t] of [["nr", ep.nr], ["ti", ep.title], ["st", ""]]) {
+      const s = document.createElement("span"); s.className = c; s.textContent = t; b.append(s);
+      if (c === "st") ep.st = s;
+    }
+    ep.btn = b; b.onclick = () => select(ep, true);
+    li.append(b); $("list").append(li); status(ep);
+  }
+});
+</script>
+</body>
+</html>
